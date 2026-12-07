@@ -791,6 +791,21 @@ const AppRouter = () => {
           />
 
           <Route
+            path="/procedures"
+            element={
+              <PrivateRoute>
+                <CustomerRoute>
+                  <MainLayout>
+                    <PermissionRoute resource="procedures" action="read">
+                      <Procedures mode="library" />
+                    </PermissionRoute>
+                  </MainLayout>
+                </CustomerRoute>
+              </PrivateRoute>
+            }
+          />
+
+          <Route
             path="/settings/procedures"
             element={
               <PrivateRoute>

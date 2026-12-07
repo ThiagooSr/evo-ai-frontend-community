@@ -245,7 +245,13 @@ function toPayload(draft: ProcedureDraft): ProcedureFormData {
   };
 }
 
-export default function Procedures() {
+type ProceduresProps = {
+  /** manage: Configuracoes (criar/editar/publicar). library: leitura no menu principal. */
+  mode?: 'manage' | 'library';
+};
+
+export default function Procedures({ mode = 'manage' }: ProceduresProps) {
+  const isLibrary = mode === 'library';
   const { can, isReady } = usePermissions();
   const [procedures, setProcedures] = useState<Procedure[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -280,7 +286,11 @@ export default function Procedures() {
     loadProcedures();
   }, [loadProcedures]);
 
-  const filteredProcedures = useMemo(() => procedures, [procedures]);
+  // Na biblioteca so entram publicados: quem gerencia recebe rascunhos da API.
+  const filteredProcedures = useMemo(
+    () => (isLibrary ? procedures.filter(item => item.status === 'published') : procedures),
+    [isLibrary, procedures],
+  );
 
   const selectedProcedure = useMemo(
     () =>
@@ -607,16 +617,20 @@ export default function Procedures() {
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--accent-soft-text)]">
             <BookOpenCheck className="h-4 w-4" />
-            Base de atendimento
+            {isLibrary ? 'Consulta para o atendimento' : 'Base de atendimento'}
           </div>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foreground">Procedimentos</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Cadastre passo a passo com midias, escopos de visibilidade e uso interno ou para
-            cliente.
+            {isLibrary
+              ? 'Passo a passo publicados para apoiar o seu atendimento.'
+              : 'Cadastre passo a passo com midias, escopos de visibilidade e uso interno ou para cliente.'}
           </p>
         </div>
 
-        {isReady && can('procedures', 'create') && can('procedures', 'manage_visibility') && (
+        {!isLibrary &&
+          isReady &&
+          can('procedures', 'create') &&
+          can('procedures', 'manage_visibility') && (
           <Button onClick={openCreateDialog}>
             <Plus className="mr-2 h-4 w-4" />
             Novo procedimento
@@ -734,15 +748,19 @@ export default function Procedures() {
               </div>
               <ProcedureShowcase
                 procedure={selectedProcedure}
-                variant="internal"
-                actions={buildShowcaseActions(selectedProcedure)}
-                share={buildShowcaseShare(selectedProcedure)}
+                variant={isLibrary ? 'reader' : 'internal'}
+                actions={isLibrary ? [] : buildShowcaseActions(selectedProcedure)}
+                share={
+                  isLibrary && !can('procedures', 'share')
+                    ? null
+                    : buildShowcaseShare(selectedProcedure)
+                }
               />
             </div>
           ) : (
             <div className="flex h-full min-h-[320px] flex-col items-center justify-center text-center text-sm text-muted-foreground">
               <BookOpenCheck className="mb-3 h-10 w-10 opacity-40" />
-              Selecione ou crie um procedimento.
+              {isLibrary ? 'Selecione um procedimento.' : 'Selecione ou crie um procedimento.'}
             </div>
           )}
         </section>

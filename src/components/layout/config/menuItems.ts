@@ -112,6 +112,16 @@ export const getCustomerMenuItems = (t: (key: string) => string): MenuItem[] => 
     ],
   },
   {
+    // Biblioteca de leitura para o atendimento: so procedimentos publicados e
+    // visiveis ao usuario (o backend filtra por visibilidade). A gestao fica
+    // em Configuracoes > Procedimentos.
+    name: t('menu.customer.procedures'),
+    href: '/procedures',
+    icon: BookOpenCheck,
+    resource: 'procedures',
+    action: 'read',
+  },
+  {
     name: t('menu.customer.pipelines'),
     href: '/pipelines',
     icon: SquareKanban,
@@ -256,8 +266,9 @@ export const getCustomerMenuItems = (t: (key: string) => string): MenuItem[] => 
         name: t('menu.settings.procedures'),
         href: '/settings/procedures',
         icon: BookOpenCheck,
-        resource: 'procedures',
-        action: 'read',
+        // Tela de gestao: o atendente (so procedures.read) consulta pela
+        // biblioteca /procedures no menu principal.
+        permissions: ['procedures.create', 'procedures.update', 'procedures.manage_visibility'],
       },
       {
         name: t('menu.settings.aiCredentials'),

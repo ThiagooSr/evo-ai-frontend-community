@@ -11,6 +11,7 @@ import {
   Zap,
   PenLine,
   Sparkles,
+  BookOpenCheck,
 } from 'lucide-react';
 
 import { useLanguage } from '@/hooks/useLanguage';
@@ -44,6 +45,7 @@ interface ComposerPlusMenuProps {
     onToggleSignature?: () => void;
     onOpenMacros?: () => void;
     onOpenAIAssistance?: () => void;
+    onOpenProcedures?: () => void;
   };
 }
 
@@ -167,6 +169,16 @@ const ComposerPlusMenu: React.FC<ComposerPlusMenuProps> = ({
                   label: t('messageInput.signature.menuLabel'),
                   icon: <PenLine className="h-4 w-4" />,
                   onClick: mobileExtraActions.onToggleSignature,
+                },
+              ]
+            : []),
+          ...(mobileExtraActions.onOpenProcedures
+            ? [
+                {
+                  key: 'procedures',
+                  label: 'Procedimentos',
+                  icon: <BookOpenCheck className="h-4 w-4" />,
+                  onClick: mobileExtraActions.onOpenProcedures,
                 },
               ]
             : []),

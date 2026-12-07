@@ -97,6 +97,14 @@ export interface ProceduresResponse {
 
 export type ProcedureResponse = Procedure;
 
+export interface ProcedureSharePayload {
+  procedure_id: string;
+  conversation_id: string;
+  /** Caminho relativo (/procedures/public/:token) ou null sem link publico. */
+  share_url: string | null;
+  content_blocks: ProcedureBlock[];
+}
+
 export interface ProcedureInlineImage {
   url: string;
   signed_id: string;

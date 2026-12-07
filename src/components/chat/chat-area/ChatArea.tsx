@@ -506,6 +506,9 @@ const ChatArea = ({
           inboxId={selectedConversation?.inbox_id || ''}
           channelType={selectedConversation?.inbox?.channel_type || ''}
           channelProvider={channelProvider}
+          labelIds={(selectedConversation?.labels || [])
+            .map(label => label?.id)
+            .filter((id): id is string => Boolean(id))}
         />
       </div>
     </div>
