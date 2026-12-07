@@ -96,3 +96,10 @@ export interface ProceduresResponse {
 }
 
 export type ProcedureResponse = Procedure;
+
+export interface ProcedureInlineImage {
+  url: string;
+  signed_id: string;
+  filename: string;
+  byte_size: number;
+}

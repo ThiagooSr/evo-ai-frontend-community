@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { toast } from 'sonner';
 import {
   Archive,
@@ -46,6 +46,12 @@ import type {
   ProcedureVisibility,
   ProcedureVisibilityScope,
 } from '@/types/procedures';
+import ImageBlockEditor from '@/components/procedures/ImageBlockEditor';
+import {
+  INLINE_IMAGE_TYPES,
+  MAX_INLINE_IMAGE_BYTES,
+  pickImageFile,
+} from '@/utils/procedureImages';
 import ProcedureShowcase, {
   type ProcedureShowcaseAction,
   type ProcedureShowcaseShare,
@@ -248,6 +254,8 @@ export default function Procedures() {
   const [editingProcedure, setEditingProcedure] = useState<Procedure | null>(null);
   const [draft, setDraft] = useState<ProcedureDraft>(() => emptyDraft());
   const [listCollapsed, setListCollapsed] = useState(false);
+  const [uploadingBlockIds, setUploadingBlockIds] = useState<string[]>([]);
+  const isUploadingImages = uploadingBlockIds.length > 0;
   const [pendingArchive, setPendingArchive] = useState<Procedure | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -322,6 +330,74 @@ export default function Procedures() {
     setDraft(current => ({ ...current, blocks: [...current.blocks, newBlock(type)] }));
   };
 
+  const uploadImageToBlock = async (blockId: string, file: File) => {
+    if (!INLINE_IMAGE_TYPES.includes(file.type)) {
+      toast.error('Use imagens PNG, JPG, GIF ou WEBP.');
+      return;
+    }
+    if (file.size > MAX_INLINE_IMAGE_BYTES) {
+      toast.error('A imagem passa do limite de 10 MB.');
+      return;
+    }
+
+    setUploadingBlockIds(current => [...current, blockId]);
+    try {
+      const image = await proceduresService.uploadInlineImage(file);
+      updateBlock(blockId, { url: image.url });
+    } catch (error) {
+      console.error('Error uploading procedure image:', error);
+      toast.error('Nao foi possivel enviar a imagem.');
+    } finally {
+      setUploadingBlockIds(current => current.filter(id => id !== blockId));
+    }
+  };
+
+  /** Cria um bloco de imagem logo abaixo de `afterBlockId` (ou no fim) e envia o arquivo. */
+  const insertImageBlock = (file: File, afterBlockId?: string) => {
+    const block = newBlock('image');
+    setDraft(current => {
+      const index = afterBlockId ? current.blocks.findIndex(item => item.id === afterBlockId) : -1;
+      const blocks = [...current.blocks];
+      blocks.splice(index >= 0 ? index + 1 : blocks.length, 0, block);
+      return { ...current, blocks };
+    });
+    void uploadImageToBlock(block.id, file);
+    requestAnimationFrame(() =>
+      document
+        .querySelector(`[data-block-id="${block.id}"]`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+    );
+  };
+
+  // Ctrl+V com imagem em qualquer ponto do modal: preenche o bloco de imagem em
+  // foco ou cria um novo logo abaixo do bloco em foco. Texto colado segue normal.
+  const handlePasteImage = (event: ClipboardEvent) => {
+    const file = pickImageFile(event.clipboardData?.files);
+    if (!file) return;
+
+    event.preventDefault();
+    const blockId =
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>('[data-block-id]')?.dataset.blockId
+        : undefined;
+    const target = draft.blocks.find(block => block.id === blockId);
+
+    if (target?.type === 'image') void uploadImageToBlock(target.id, file);
+    else insertImageBlock(file, target?.id);
+  };
+
+  const pasteHandlerRef = useRef(handlePasteImage);
+  useEffect(() => {
+    pasteHandlerRef.current = handlePasteImage;
+  });
+
+  useEffect(() => {
+    if (!dialogOpen) return;
+    const listener = (event: ClipboardEvent) => pasteHandlerRef.current(event);
+    window.addEventListener('paste', listener);
+    return () => window.removeEventListener('paste', listener);
+  }, [dialogOpen]);
+
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files || []);
     setDraft(current => ({ ...current, attachments: [...current.attachments, ...files] }));
@@ -391,6 +467,10 @@ export default function Procedures() {
   const saveProcedure = async () => {
     if (!draft.title.trim()) {
       toast.error('Informe o titulo do procedimento.');
+      return;
+    }
+    if (isUploadingImages) {
+      toast.error('Aguarde o envio das imagens terminar.');
       return;
     }
 
@@ -679,6 +759,10 @@ export default function Procedures() {
                 <p className="mt-1 max-w-3xl text-sm text-foreground/80">
                   Defina conteudo, anexos, permissao de uso e onde o passo a passo fica disponivel.
                 </p>
+                <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[var(--primary-soft)] px-3 py-1 text-xs font-medium text-[var(--primary-soft-text)]">
+                  <Image className="h-3.5 w-3.5" />
+                  Dica: cole um print com Ctrl+V em qualquer lugar para inserir uma imagem
+                </p>
               </div>
               <button
                 type="button"
@@ -788,6 +872,7 @@ export default function Procedures() {
                       {draft.blocks.map((block, index) => (
                         <div
                           key={block.id}
+                          data-block-id={block.id}
                           className="rounded-xl border border-border bg-background p-4 shadow-sm"
                         >
                           <div className="mb-2 flex items-center justify-between gap-2">
@@ -804,7 +889,16 @@ export default function Procedures() {
                             </button>
                           </div>
 
-                          {['image', 'video', 'file', 'link', 'button'].includes(block.type) && (
+                          {block.type === 'image' && (
+                            <ImageBlockEditor
+                              block={block}
+                              uploading={uploadingBlockIds.includes(block.id)}
+                              onUpload={file => void uploadImageToBlock(block.id, file)}
+                              onChange={updates => updateBlock(block.id, updates)}
+                            />
+                          )}
+
+                          {['video', 'file', 'link', 'button'].includes(block.type) && (
                             <div className="mb-2 grid gap-2 md:grid-cols-2">
                               <input
                                 value={block.label || ''}
@@ -825,13 +919,15 @@ export default function Procedures() {
                             </div>
                           )}
 
-                          <textarea
-                            value={block.text || ''}
-                            onChange={event => updateBlock(block.id, { text: event.target.value })}
-                            rows={block.type === 'paragraph' ? 4 : 2}
-                            placeholder="Conteudo do bloco"
-                            className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20"
-                          />
+                          {block.type !== 'image' && (
+                            <textarea
+                              value={block.text || ''}
+                              onChange={event => updateBlock(block.id, { text: event.target.value })}
+                              rows={block.type === 'paragraph' ? 4 : 2}
+                              placeholder="Conteudo do bloco"
+                              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20"
+                            />
+                          )}
                         </div>
                       ))}
                     </div>
@@ -983,9 +1079,9 @@ export default function Procedures() {
               <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={saving}>
                 Cancelar
               </Button>
-              <Button onClick={saveProcedure} disabled={saving}>
-                {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Salvar procedimento
+              <Button onClick={saveProcedure} disabled={saving || isUploadingImages}>
+                {(saving || isUploadingImages) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {isUploadingImages ? 'Enviando imagens...' : 'Salvar procedimento'}
               </Button>
             </div>
           </div>

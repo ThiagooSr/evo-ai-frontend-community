@@ -3,6 +3,7 @@ import { extractData, extractResponse } from '@/utils/apiHelpers';
 import type {
   Procedure,
   ProcedureFormData,
+  ProcedureInlineImage,
   ProcedureResponse,
   ProceduresResponse,
 } from '@/types/procedures';
@@ -63,6 +64,15 @@ class ProceduresService {
   async publishProcedure(id: string): Promise<ProcedureResponse> {
     const response = await api.post(`${this.baseUrl}/${id}/publish`);
     return extractData<Procedure>(response);
+  }
+
+  async uploadInlineImage(file: File): Promise<ProcedureInlineImage> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await api.post(`${this.baseUrl}/inline_image`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return extractData<ProcedureInlineImage>(response);
   }
 
   async deleteProcedure(id: string): Promise<{ id: string }> {
