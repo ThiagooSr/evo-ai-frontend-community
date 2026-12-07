@@ -16,6 +16,7 @@ import {
   X,
   Reply,
   PenLine,
+  BookOpenCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -25,6 +26,9 @@ import { useMessageSignature } from '@/hooks/useMessageSignature';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useAuth } from '@/contexts/AuthContext';
+import { usePermissions } from '@/contexts/PermissionsContext';
+import ProcedurePicker from '@/components/procedures/ProcedurePicker';
+import { linesToEditorHtml } from '@/utils/procedureMessage';
 
 import FileUpload from './FileUpload';
 import FilePreview from './FilePreview';
@@ -80,6 +84,8 @@ interface MessageInputProps {
   inboxId: string;
   channelType?: string;
   channelProvider?: string;
+  /** ids das etiquetas da conversa (sugestao de procedimentos) */
+  labelIds?: string[];
 }
 
 const MessageInput: React.FC<MessageInputProps> = ({
@@ -94,8 +100,12 @@ const MessageInput: React.FC<MessageInputProps> = ({
   inboxId,
   channelType,
   channelProvider,
+  labelIds = [],
 }) => {
   const { t } = useLanguage('chat');
+  const { can } = usePermissions();
+  const canReadProcedures = can('procedures', 'read');
+  const [showProcedures, setShowProcedures] = useState(false);
   const { user } = useAuth();
   const isMobile = useIsMobile();
 
@@ -387,6 +397,19 @@ const MessageInput: React.FC<MessageInputProps> = ({
       }, 0);
     }
   }, [showCannedResponses]);
+
+  // Procedimento escolhido no painel entra no fim do texto ja digitado, para o
+  // atendente revisar antes de enviar.
+  const handleInsertProcedure = (lines: string[]) => {
+    const html = linesToEditorHtml(lines);
+    const current = richEditorRef.current?.getContent() || '';
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = current;
+    const next = wrapper.textContent?.trim() ? `${current}${html}` : html;
+    richEditorRef.current?.setContent(next);
+    setCurrentEditorMessage(next);
+    setTimeout(() => richEditorRef.current?.focus(), 0);
+  };
 
   const handleSend = async () => {
     let currentMessage = richEditorRef.current?.getContent() || '';
@@ -825,6 +848,9 @@ const MessageInput: React.FC<MessageInputProps> = ({
                         hasSignature && !isPendingConversation ? toggleSignature : undefined,
                       onOpenAIAssistance: () =>
                         document.getElementById('composer-ai-trigger')?.click(),
+                      onOpenProcedures: canReadProcedures
+                        ? () => setShowProcedures(true)
+                        : undefined,
                     }
                   : undefined
               }
@@ -855,6 +881,27 @@ const MessageInput: React.FC<MessageInputProps> = ({
                 disabled={isDisabled || isSending || isPendingConversation}
                 triggerId="composer-macros-trigger"
               />
+            )}
+
+            {/* Procedimentos — hidden below md, folded into the "+" menu instead */}
+            {canReadProcedures && (
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      disabled={isSending}
+                      className="hidden md:inline-flex h-9 w-9 flex-shrink-0 hover:bg-accent disabled:opacity-50"
+                      onClick={() => setShowProcedures(true)}
+                      aria-label="Procedimentos"
+                    >
+                      <BookOpenCheck className="h-[20px] w-[20px] text-primary" strokeWidth={2.2} />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Procedimentos</TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
             )}
 
             {/* Message Signature (extra do CRM, sem equivalente no protótipo — mantido).
@@ -1021,6 +1068,19 @@ const MessageInput: React.FC<MessageInputProps> = ({
         isWhatsAppCloud={isWhatsAppCloud}
         onSend={handleSendTemplate}
       />
+
+      {/* Procedimentos: consulta e insercao no campo de mensagem */}
+      {canReadProcedures && (
+        <ProcedurePicker
+          open={showProcedures}
+          onOpenChange={setShowProcedures}
+          conversationId={conversationId ? String(conversationId) : undefined}
+          labelIds={labelIds}
+          inboxId={inboxId}
+          canInsert={!isDisabled && !isPendingConversation}
+          onInsert={handleInsertProcedure}
+        />
+      )}
 
       {/* Schedule Message Modal */}
       {conversationId && (

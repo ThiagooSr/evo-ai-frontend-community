@@ -77,7 +77,11 @@ export type ProcedureShowcaseShare = {
 
 type ProcedureShowcaseProps = {
   procedure: Procedure;
-  variant: 'internal' | 'public';
+  /** internal: gestao (status, detalhes, avisos de bloco vazio). reader: leitura
+   * pelo atendente. public: pagina do cliente. */
+  variant: 'internal' | 'reader' | 'public';
+  /** Remove margens/sombras do hero para caber em paineis (ex.: dentro da conversa). */
+  compact?: boolean;
   actions?: ProcedureShowcaseAction[];
   share?: ProcedureShowcaseShare | null;
 };
@@ -556,6 +560,7 @@ export default function ProcedureShowcase({
   variant,
   actions = [],
   share,
+  compact = false,
 }: ProcedureShowcaseProps) {
   const isInternal = variant === 'internal';
   const structure = useMemo(
@@ -628,7 +633,9 @@ export default function ProcedureShowcase({
     <div className="@container">
       {/* HERO */}
       <header
-        className="relative overflow-hidden rounded-2xl px-6 py-8 text-primary-foreground shadow-xl @2xl:px-10 @2xl:py-12"
+        className={`relative overflow-hidden rounded-2xl text-primary-foreground ${
+          compact ? 'px-5 py-6 @2xl:px-8 @2xl:py-8' : 'px-6 py-8 shadow-xl @2xl:px-10 @2xl:py-12'
+        }`}
         style={heroStyle}
       >
         <div
@@ -856,9 +863,11 @@ export default function ProcedureShowcase({
                 Tudo pronto!
               </h2>
               <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">
-                {isInternal
+                {variant === 'internal'
                   ? 'Esse e o fim do passo a passo. Compartilhe com o cliente ou ajuste o conteudo sempre que precisar.'
-                  : 'Voce chegou ao fim do passo a passo. Se ainda tiver duvidas, fale com nosso atendimento.'}
+                  : variant === 'reader'
+                    ? 'Esse e o fim do passo a passo.'
+                    : 'Voce chegou ao fim do passo a passo. Se ainda tiver duvidas, fale com nosso atendimento.'}
               </p>
               {isInternal && share?.onCopy && !share.copyDisabled && (
                 <button

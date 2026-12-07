@@ -5,6 +5,7 @@ import type {
   ProcedureFormData,
   ProcedureInlineImage,
   ProcedureResponse,
+  ProcedureSharePayload,
   ProceduresResponse,
 } from '@/types/procedures';
 
@@ -73,6 +74,14 @@ class ProceduresService {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
     return extractData<ProcedureInlineImage>(response);
+  }
+
+  /** Valida permissao/uso para o cliente no backend e garante o link publico (se habilitado). */
+  async sendToConversation(id: string, conversationId: string): Promise<ProcedureSharePayload> {
+    const response = await api.post(`${this.baseUrl}/${id}/send_to_conversation`, {
+      conversation_id: conversationId,
+    });
+    return extractData<ProcedureSharePayload>(response);
   }
 
   async deleteProcedure(id: string): Promise<{ id: string }> {

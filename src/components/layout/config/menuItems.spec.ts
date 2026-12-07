@@ -113,13 +113,22 @@ describe('menuItems — EVO-1938 admin Settings gating for the default agent', (
     },
   );
 
-  it('gates Procedimentos on procedures.read', () => {
+  it('gates the Procedimentos management screen on the administrative keys, never on read', () => {
     const procedimentos = findSubItem('/settings/procedures');
 
-    expect(procedimentos.resource).toBe('procedures');
-    expect(procedimentos.action).toBe('read');
+    expect(procedimentos.action).toBeUndefined();
     expect(isVisible(procedimentos, agentGranted)).toBe(false);
-    expect(isVisible(procedimentos, [...agentGranted, 'procedures.read'])).toBe(true);
+    expect(isVisible(procedimentos, [...agentGranted, 'procedures.read'])).toBe(false);
+    expect(isVisible(procedimentos, [...agentGranted, 'procedures.update'])).toBe(true);
+  });
+
+  it('shows the Procedimentos library in the main menu to whoever holds procedures.read', () => {
+    const biblioteca = getCustomerMenuItems(key => key).find(item => item.href === '/procedures');
+
+    expect(biblioteca).toBeDefined();
+    expect(biblioteca?.resource).toBe('procedures');
+    expect(biblioteca?.action).toBe('read');
+    expect(isVisible(biblioteca as SubMenuItem, [...agentGranted, 'procedures.read'])).toBe(true);
   });
 
   // CRM-70 use-vs-manage: the Settings screens of teams, macros and message
