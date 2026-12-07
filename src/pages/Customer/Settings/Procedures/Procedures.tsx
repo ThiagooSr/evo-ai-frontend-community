@@ -47,11 +47,17 @@ import type {
   ProcedureVisibilityScope,
 } from '@/types/procedures';
 import ImageBlockEditor from '@/components/procedures/ImageBlockEditor';
+import ProcedureCategoriesManager from '@/components/procedures/ProcedureCategoriesManager';
+import ProcedureCategoryFilter from '@/components/procedures/ProcedureCategoryFilter';
+import { useProcedureCategories } from '@/hooks/procedures/useProcedureCategories';
 import {
-  INLINE_IMAGE_TYPES,
-  MAX_INLINE_IMAGE_BYTES,
-  pickImageFile,
-} from '@/utils/procedureImages';
+  CATEGORY_FILTER_ALL,
+  CATEGORY_PALETTE,
+  DEFAULT_CATEGORY_COLOR,
+  filterByCategory,
+  type CategoryFilterValue,
+} from '@/utils/procedureCategories';
+import { INLINE_IMAGE_TYPES, MAX_INLINE_IMAGE_BYTES, pickImageFile } from '@/utils/procedureImages';
 import ProcedureShowcase, {
   type ProcedureShowcaseAction,
   type ProcedureShowcaseShare,
@@ -69,7 +75,8 @@ type TargetsDraft = Record<ProcedureTargetType, string>;
 type ProcedureDraft = {
   title: string;
   description: string;
-  category: string;
+  /** id da categoria; '' = sem categoria */
+  categoryId: string;
   tags: string;
   usageMode: ProcedureUsageMode;
   blocks: ProcedureBlock[];
@@ -102,7 +109,7 @@ const newBlock = (type: ProcedureBlockType): ProcedureBlock => ({
 const emptyDraft = (): ProcedureDraft => ({
   title: '',
   description: '',
-  category: '',
+  categoryId: '',
   tags: '',
   usageMode: 'internal',
   blocks: [newBlock('heading'), newBlock('paragraph'), newBlock('checklist')],
@@ -201,7 +208,7 @@ function draftFromProcedure(procedure: Procedure): ProcedureDraft {
   return {
     title: procedure.title,
     description: procedure.description || '',
-    category: procedure.category || '',
+    categoryId: procedure.category_id || '',
     tags: procedure.tags.join(', '),
     usageMode: procedure.usage_mode,
     blocks: procedure.content_blocks.length ? procedure.content_blocks : [newBlock('paragraph')],
@@ -234,7 +241,7 @@ function toPayload(draft: ProcedureDraft): ProcedureFormData {
   return {
     title: draft.title.trim(),
     description: draft.description.trim(),
-    category: draft.category.trim(),
+    category_id: draft.categoryId || null,
     tags: splitIds(draft.tags),
     usage_mode: draft.usageMode,
     content_blocks: draft.blocks,
@@ -260,6 +267,10 @@ export default function Procedures({ mode = 'manage' }: ProceduresProps) {
   const [editingProcedure, setEditingProcedure] = useState<Procedure | null>(null);
   const [draft, setDraft] = useState<ProcedureDraft>(() => emptyDraft());
   const [listCollapsed, setListCollapsed] = useState(false);
+  const [activeTab, setActiveTab] = useState<'procedures' | 'categories'>('procedures');
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilterValue>(CATEGORY_FILTER_ALL);
+  const [newCategoryName, setNewCategoryName] = useState<string | null>(null);
+  const [creatingCategory, setCreatingCategory] = useState(false);
   const [uploadingBlockIds, setUploadingBlockIds] = useState<string[]>([]);
   const isUploadingImages = uploadingBlockIds.length > 0;
   const [pendingArchive, setPendingArchive] = useState<Procedure | null>(null);
@@ -286,11 +297,66 @@ export default function Procedures({ mode = 'manage' }: ProceduresProps) {
     loadProcedures();
   }, [loadProcedures]);
 
+  const canReadProcedures = isReady && can('procedures', 'read');
+  const canManageCategories =
+    isReady &&
+    (can('procedures', 'create') ||
+      can('procedures', 'update') ||
+      can('procedures', 'manage_visibility'));
+  const {
+    categories,
+    setCategories,
+    loading: loadingCategories,
+  } = useProcedureCategories(canReadProcedures);
+
   // Na biblioteca so entram publicados: quem gerencia recebe rascunhos da API.
-  const filteredProcedures = useMemo(
+  const searchedProcedures = useMemo(
     () => (isLibrary ? procedures.filter(item => item.status === 'published') : procedures),
     [isLibrary, procedures],
   );
+
+  const filteredProcedures = useMemo(
+    () => filterByCategory(searchedProcedures, categoryFilter),
+    [searchedProcedures, categoryFilter],
+  );
+
+  const categoriesById = useMemo(
+    () => new Map(categories.map(category => [category.id, category])),
+    [categories],
+  );
+
+  // Cria a categoria direto do formulario do procedimento e ja seleciona.
+  const createCategoryFromForm = async () => {
+    const name = newCategoryName?.trim();
+    if (!name) {
+      setNewCategoryName(null);
+      return;
+    }
+    const existing = categories.find(
+      category => category.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (existing) {
+      setDraft(current => ({ ...current, categoryId: existing.id }));
+      setNewCategoryName(null);
+      return;
+    }
+
+    setCreatingCategory(true);
+    try {
+      const created = await proceduresService.createCategory({
+        name,
+        color: CATEGORY_PALETTE[categories.length % CATEGORY_PALETTE.length],
+      });
+      setCategories(current => [...current, created]);
+      setDraft(current => ({ ...current, categoryId: created.id }));
+      setNewCategoryName(null);
+    } catch (error) {
+      console.error('Error creating procedure category:', error);
+      toast.error('Nao foi possivel criar a categoria.');
+    } finally {
+      setCreatingCategory(false);
+    }
+  };
 
   const selectedProcedure = useMemo(
     () =>
@@ -415,9 +481,7 @@ export default function Procedures({ mode = 'manage' }: ProceduresProps) {
   };
 
   const replaceProcedureInState = (procedure: Procedure) => {
-    setProcedures(current =>
-      current.map(item => (item.id === procedure.id ? procedure : item)),
-    );
+    setProcedures(current => current.map(item => (item.id === procedure.id ? procedure : item)));
     setSelectedId(procedure.id);
   };
 
@@ -619,152 +683,210 @@ export default function Procedures({ mode = 'manage' }: ProceduresProps) {
             <BookOpenCheck className="h-4 w-4" />
             {isLibrary ? 'Consulta para o atendimento' : 'Base de atendimento'}
           </div>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foreground">Procedimentos</h1>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foreground">
+            Procedimentos
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {isLibrary
               ? 'Passo a passo publicados para apoiar o seu atendimento.'
               : 'Cadastre passo a passo com midias, escopos de visibilidade e uso interno ou para cliente.'}
           </p>
+          {!isLibrary && canManageCategories && (
+            <div
+              role="tablist"
+              className="mt-4 inline-flex rounded-lg bg-muted p-1 ring-1 ring-border"
+            >
+              {(
+                [
+                  ['procedures', 'Procedimentos'],
+                  ['categories', 'Categorias'],
+                ] as const
+              ).map(([tab, label]) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === tab}
+                  onClick={() => setActiveTab(tab)}
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+                    activeTab === tab
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {!isLibrary &&
           isReady &&
           can('procedures', 'create') &&
           can('procedures', 'manage_visibility') && (
-          <Button onClick={openCreateDialog}>
-            <Plus className="mr-2 h-4 w-4" />
-            Novo procedimento
-          </Button>
-        )}
+            <Button onClick={openCreateDialog}>
+              <Plus className="mr-2 h-4 w-4" />
+              Novo procedimento
+            </Button>
+          )}
       </div>
 
-      <div
-        className={`grid min-h-0 flex-1 grid-cols-1 gap-4 ${
-          listCollapsed ? '' : 'lg:grid-cols-[420px_minmax(0,1fr)]'
-        }`}
-      >
-        <section
-          className={`flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card backdrop-blur ${
-            listCollapsed ? 'lg:hidden' : ''
+      {activeTab === 'categories' && !isLibrary ? (
+        <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-background/40">
+          <ProcedureCategoriesManager
+            categories={categories}
+            loading={loadingCategories}
+            onChange={setCategories}
+            onProceduresAffected={() => void loadProcedures()}
+          />
+        </div>
+      ) : (
+        <div
+          className={`grid min-h-0 flex-1 grid-cols-1 gap-4 ${
+            listCollapsed ? '' : 'lg:grid-cols-[420px_minmax(0,1fr)]'
           }`}
         >
-          <div className="border-b border-border p-3">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <input
-                value={searchQuery}
-                onChange={event => setSearchQuery(event.target.value)}
-                placeholder="Buscar por titulo, categoria, tag ou conteudo"
-                className="h-9 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20"
+          <section
+            className={`flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card backdrop-blur ${
+              listCollapsed ? 'lg:hidden' : ''
+            }`}
+          >
+            <div className="border-b border-border p-3">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                <input
+                  value={searchQuery}
+                  onChange={event => setSearchQuery(event.target.value)}
+                  placeholder="Buscar por titulo, categoria, tag ou conteudo"
+                  className="h-9 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20"
+                />
+              </div>
+              <ProcedureCategoryFilter
+                className="mt-2.5"
+                categories={categories}
+                procedures={searchedProcedures}
+                value={categoryFilter}
+                onChange={setCategoryFilter}
               />
             </div>
-          </div>
 
-          <div className="min-h-0 flex-1 overflow-auto">
-            {loading ? (
-              <div className="flex h-48 items-center justify-center text-sm text-muted-foreground">
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Carregando procedimentos...
-              </div>
-            ) : filteredProcedures.length === 0 ? (
-              <div className="flex h-48 flex-col items-center justify-center px-8 text-center text-sm text-muted-foreground">
-                <BookOpenCheck className="mb-3 h-8 w-8 opacity-40" />
-                Nenhum procedimento encontrado.
+            <div className="min-h-0 flex-1 overflow-auto">
+              {loading ? (
+                <div className="flex h-48 items-center justify-center text-sm text-muted-foreground">
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Carregando procedimentos...
+                </div>
+              ) : filteredProcedures.length === 0 ? (
+                <div className="flex h-48 flex-col items-center justify-center px-8 text-center text-sm text-muted-foreground">
+                  <BookOpenCheck className="mb-3 h-8 w-8 opacity-40" />
+                  Nenhum procedimento encontrado.
+                </div>
+              ) : (
+                <div className="space-y-1 p-2">
+                  {filteredProcedures.map(procedure => (
+                    <button
+                      key={procedure.id}
+                      type="button"
+                      onClick={() => setSelectedId(procedure.id)}
+                      aria-current={selectedProcedure?.id === procedure.id}
+                      className={`relative w-full rounded-lg px-4 py-3 text-left transition ${
+                        selectedProcedure?.id === procedure.id
+                          ? 'bg-[var(--primary-soft)] ring-1 ring-primary/20 before:absolute before:inset-y-3 before:left-0 before:w-1 before:rounded-full before:bg-primary'
+                          : 'hover:bg-muted'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-foreground">
+                            {procedure.title}
+                          </p>
+                          <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">
+                            {procedure.description || 'Sem descricao'}
+                          </p>
+                        </div>
+                        <span
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
+                            procedure.status === 'published'
+                              ? 'bg-[var(--success)]/10 text-[var(--success)]'
+                              : 'bg-muted text-muted-foreground ring-1 ring-border'
+                          }`}
+                        >
+                          {procedure.status === 'published' ? 'Publicado' : 'Rascunho'}
+                        </span>
+                      </div>
+                      <div className="mt-3 flex flex-wrap gap-1">
+                        {procedure.category && (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-xs text-[var(--accent-soft-text)]">
+                            <span
+                              className="h-2 w-2 rounded-full ring-1 ring-black/10"
+                              style={{
+                                background:
+                                  (procedure.category_id &&
+                                    categoriesById.get(procedure.category_id)?.color) ||
+                                  procedure.category_color ||
+                                  DEFAULT_CATEGORY_COLOR,
+                              }}
+                            />
+                            {procedure.category}
+                          </span>
+                        )}
+                        <span className="rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-xs text-[var(--primary-soft-text)]">
+                          {labelsByUsageMode[procedure.usage_mode]}
+                        </span>
+                        {procedure.visibility.slice(0, 3).map(visibility => (
+                          <span
+                            key={`${visibility.scope_type}-${visibility.scope_id || 'global'}`}
+                            className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground ring-1 ring-border"
+                          >
+                            {labelsByScope[visibility.scope_type]}
+                          </span>
+                        ))}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="min-h-0 overflow-auto rounded-xl border border-border bg-background/40">
+            {selectedProcedure ? (
+              <div className="mx-auto max-w-5xl p-4 md:p-6">
+                <div className="mb-3 hidden justify-end lg:flex">
+                  <button
+                    type="button"
+                    onClick={() => setListCollapsed(collapsed => !collapsed)}
+                    className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                  >
+                    {listCollapsed ? (
+                      <PanelLeftOpen className="h-4 w-4" />
+                    ) : (
+                      <PanelLeftClose className="h-4 w-4" />
+                    )}
+                    {listCollapsed ? 'Mostrar lista' : 'Expandir leitura'}
+                  </button>
+                </div>
+                <ProcedureShowcase
+                  procedure={selectedProcedure}
+                  variant={isLibrary ? 'reader' : 'internal'}
+                  actions={isLibrary ? [] : buildShowcaseActions(selectedProcedure)}
+                  share={
+                    isLibrary && !can('procedures', 'share')
+                      ? null
+                      : buildShowcaseShare(selectedProcedure)
+                  }
+                />
               </div>
             ) : (
-              <div className="space-y-1 p-2">
-                {filteredProcedures.map(procedure => (
-                  <button
-                    key={procedure.id}
-                    type="button"
-                    onClick={() => setSelectedId(procedure.id)}
-                    aria-current={selectedProcedure?.id === procedure.id}
-                    className={`relative w-full rounded-lg px-4 py-3 text-left transition ${
-                      selectedProcedure?.id === procedure.id
-                        ? 'bg-[var(--primary-soft)] ring-1 ring-primary/20 before:absolute before:inset-y-3 before:left-0 before:w-1 before:rounded-full before:bg-primary'
-                        : 'hover:bg-muted'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-foreground">
-                          {procedure.title}
-                        </p>
-                        <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">
-                          {procedure.description || 'Sem descricao'}
-                        </p>
-                      </div>
-                      <span
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
-                          procedure.status === 'published'
-                            ? 'bg-[var(--success)]/10 text-[var(--success)]'
-                            : 'bg-muted text-muted-foreground ring-1 ring-border'
-                        }`}
-                      >
-                        {procedure.status === 'published' ? 'Publicado' : 'Rascunho'}
-                      </span>
-                    </div>
-                    <div className="mt-3 flex flex-wrap gap-1">
-                      {procedure.category && (
-                        <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-xs text-[var(--accent-soft-text)]">
-                          {procedure.category}
-                        </span>
-                      )}
-                      <span className="rounded-full bg-[var(--primary-soft)] px-2 py-0.5 text-xs text-[var(--primary-soft-text)]">
-                        {labelsByUsageMode[procedure.usage_mode]}
-                      </span>
-                      {procedure.visibility.slice(0, 3).map(visibility => (
-                        <span
-                          key={`${visibility.scope_type}-${visibility.scope_id || 'global'}`}
-                          className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground ring-1 ring-border"
-                        >
-                          {labelsByScope[visibility.scope_type]}
-                        </span>
-                      ))}
-                    </div>
-                  </button>
-                ))}
+              <div className="flex h-full min-h-[320px] flex-col items-center justify-center text-center text-sm text-muted-foreground">
+                <BookOpenCheck className="mb-3 h-10 w-10 opacity-40" />
+                {isLibrary ? 'Selecione um procedimento.' : 'Selecione ou crie um procedimento.'}
               </div>
             )}
-          </div>
-        </section>
-
-        <section className="min-h-0 overflow-auto rounded-xl border border-border bg-background/40">
-          {selectedProcedure ? (
-            <div className="mx-auto max-w-5xl p-4 md:p-6">
-              <div className="mb-3 hidden justify-end lg:flex">
-                <button
-                  type="button"
-                  onClick={() => setListCollapsed(collapsed => !collapsed)}
-                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                >
-                  {listCollapsed ? (
-                    <PanelLeftOpen className="h-4 w-4" />
-                  ) : (
-                    <PanelLeftClose className="h-4 w-4" />
-                  )}
-                  {listCollapsed ? 'Mostrar lista' : 'Expandir leitura'}
-                </button>
-              </div>
-              <ProcedureShowcase
-                procedure={selectedProcedure}
-                variant={isLibrary ? 'reader' : 'internal'}
-                actions={isLibrary ? [] : buildShowcaseActions(selectedProcedure)}
-                share={
-                  isLibrary && !can('procedures', 'share')
-                    ? null
-                    : buildShowcaseShare(selectedProcedure)
-                }
-              />
-            </div>
-          ) : (
-            <div className="flex h-full min-h-[320px] flex-col items-center justify-center text-center text-sm text-muted-foreground">
-              <BookOpenCheck className="mb-3 h-10 w-10 opacity-40" />
-              {isLibrary ? 'Selecione um procedimento.' : 'Selecione ou crie um procedimento.'}
-            </div>
-          )}
-        </section>
-      </div>
+          </section>
+        </div>
+      )}
 
       {dialogOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
@@ -806,17 +928,76 @@ export default function Procedures({ mode = 'manage' }: ProceduresProps) {
                         className="h-11 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20"
                       />
                     </label>
-                    <label className="space-y-1 text-sm font-medium text-foreground/80">
-                      Categoria
-                      <input
-                        value={draft.category}
-                        onChange={event =>
-                          setDraft(current => ({ ...current, category: event.target.value }))
-                        }
-                        placeholder="Ex: Financeiro, suporte, implantacao"
-                        className="h-11 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20"
-                      />
-                    </label>
+                    <div className="space-y-1 text-sm font-medium text-foreground/80">
+                      <div className="flex items-center justify-between">
+                        <label htmlFor="procedure-category">Categoria</label>
+                        {canManageCategories && newCategoryName === null && (
+                          <button
+                            type="button"
+                            onClick={() => setNewCategoryName('')}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--primary-soft-text)] hover:underline"
+                          >
+                            <Plus className="h-3 w-3" />
+                            Nova categoria
+                          </button>
+                        )}
+                      </div>
+                      {newCategoryName !== null ? (
+                        <div className="flex gap-2">
+                          <input
+                            autoFocus
+                            value={newCategoryName}
+                            onChange={event => setNewCategoryName(event.target.value)}
+                            onKeyDown={event => {
+                              if (event.key === 'Enter') {
+                                event.preventDefault();
+                                void createCategoryFromForm();
+                              }
+                              if (event.key === 'Escape') setNewCategoryName(null);
+                            }}
+                            placeholder="Nome da nova categoria"
+                            maxLength={120}
+                            className="h-11 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20"
+                          />
+                          <Button
+                            type="button"
+                            onClick={() => void createCategoryFromForm()}
+                            disabled={creatingCategory}
+                            className="h-11"
+                          >
+                            {creatingCategory ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              'Criar'
+                            )}
+                          </Button>
+                          <button
+                            type="button"
+                            onClick={() => setNewCategoryName(null)}
+                            className="rounded-md px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+                            aria-label="Cancelar nova categoria"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ) : (
+                        <select
+                          id="procedure-category"
+                          value={draft.categoryId}
+                          onChange={event =>
+                            setDraft(current => ({ ...current, categoryId: event.target.value }))
+                          }
+                          className="h-11 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
+                        >
+                          <option value="">Sem categoria</option>
+                          {categories.map(category => (
+                            <option key={category.id} value={category.id}>
+                              {category.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
                   </div>
 
                   <label className="space-y-1 text-sm font-medium text-foreground/80">
@@ -865,7 +1046,9 @@ export default function Procedures({ mode = 'manage' }: ProceduresProps) {
                   <div className="overflow-hidden rounded-xl border border-border bg-muted/50">
                     <div className="flex flex-col gap-3 border-b border-border px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
                       <div>
-                        <p className="text-sm font-semibold text-foreground">Blocos do passo a passo</p>
+                        <p className="text-sm font-semibold text-foreground">
+                          Blocos do passo a passo
+                        </p>
                         <p className="mt-0.5 text-xs text-muted-foreground">
                           Cada bloco Titulo inicia um novo passo na pagina do procedimento.
                         </p>
@@ -940,7 +1123,9 @@ export default function Procedures({ mode = 'manage' }: ProceduresProps) {
                           {block.type !== 'image' && (
                             <textarea
                               value={block.text || ''}
-                              onChange={event => updateBlock(block.id, { text: event.target.value })}
+                              onChange={event =>
+                                updateBlock(block.id, { text: event.target.value })
+                              }
                               rows={block.type === 'paragraph' ? 4 : 2}
                               placeholder="Conteudo do bloco"
                               className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20"

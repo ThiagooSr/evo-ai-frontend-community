@@ -13,10 +13,18 @@ import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogTitle } from '@evoapi/design-system/dialog';
 
 import { usePermissions } from '@/contexts/PermissionsContext';
+import { useProcedureCategories } from '@/hooks/procedures/useProcedureCategories';
 import { proceduresService } from '@/services/procedures';
 import type { Procedure } from '@/types/procedures';
+import {
+  CATEGORY_FILTER_ALL,
+  DEFAULT_CATEGORY_COLOR,
+  filterByCategory,
+  type CategoryFilterValue,
+} from '@/utils/procedureCategories';
 import { procedureLinkLines, procedureTextLines } from '@/utils/procedureMessage';
 
+import ProcedureCategoryFilter from './ProcedureCategoryFilter';
 import ProcedureShowcase from './ProcedureShowcase';
 
 type ProcedurePickerProps = {
@@ -53,6 +61,14 @@ export default function ProcedurePicker({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showDetailOnMobile, setShowDetailOnMobile] = useState(false);
   const [inserting, setInserting] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilterValue>(CATEGORY_FILTER_ALL);
+  const [categoriesRequested, setCategoriesRequested] = useState(false);
+  const { categories } = useProcedureCategories(categoriesRequested);
+
+  // Categorias carregam uma vez, na primeira abertura (como a lista).
+  useEffect(() => {
+    if (open) setCategoriesRequested(true);
+  }, [open]);
 
   // Carrega na primeira abertura; reabrir o painel reaproveita a lista.
   useEffect(() => {
@@ -82,12 +98,17 @@ export default function ProcedurePicker({
     return ids;
   }, [procedures, labelIds, inboxId]);
 
+  const searched = useMemo(
+    () => proceduresService.filterProcedures(procedures || [], query),
+    [procedures, query],
+  );
+
   const visible = useMemo(() => {
-    const list = proceduresService.filterProcedures(procedures || [], query);
+    const list = filterByCategory(searched, categoryFilter);
     return [...list].sort(
       (a, b) => Number(suggestedIds.has(b.id)) - Number(suggestedIds.has(a.id)),
     );
-  }, [procedures, query, suggestedIds]);
+  }, [searched, categoryFilter, suggestedIds]);
 
   const selected = visible.find(item => item.id === selectedId) || visible[0] || null;
 
@@ -128,9 +149,7 @@ export default function ProcedurePicker({
           setShowDetailOnMobile(true);
         }}
         className={`relative w-full rounded-lg px-3 py-2.5 text-left transition ${
-          active
-            ? 'bg-[var(--primary-soft)] ring-1 ring-primary/20'
-            : 'hover:bg-muted'
+          active ? 'bg-[var(--primary-soft)] ring-1 ring-primary/20' : 'hover:bg-muted'
         }`}
       >
         <p className="line-clamp-2 text-sm font-semibold text-foreground">{procedure.title}</p>
@@ -142,7 +161,11 @@ export default function ProcedurePicker({
             </span>
           )}
           {procedure.category && (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground ring-1 ring-border">
+            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground ring-1 ring-border">
+              <span
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ background: procedure.category_color || DEFAULT_CATEGORY_COLOR }}
+              />
               {procedure.category}
             </span>
           )}
@@ -192,6 +215,15 @@ export default function ProcedurePicker({
                   className="h-9 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/20"
                 />
               </div>
+              {categories.length > 0 && (
+                <ProcedureCategoryFilter
+                  categories={categories}
+                  procedures={searched}
+                  value={categoryFilter}
+                  onChange={setCategoryFilter}
+                  className="mt-2"
+                />
+              )}
             </div>
 
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-2">
@@ -231,9 +263,7 @@ export default function ProcedurePicker({
           </aside>
 
           {/* Detalhe */}
-          <section
-            className={`min-h-0 flex-col md:flex ${showDetailOnMobile ? 'flex' : 'hidden'}`}
-          >
+          <section className={`min-h-0 flex-col md:flex ${showDetailOnMobile ? 'flex' : 'hidden'}`}>
             {selected ? (
               <>
                 <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
