@@ -45,7 +45,10 @@ export interface Procedure {
   id: string;
   title: string;
   description?: string;
+  /** nome da categoria (espelho do cadastro) */
   category?: string;
+  category_id?: string | null;
+  category_color?: string | null;
   tags: string[];
   status: ProcedureStatus;
   usage_mode: ProcedureUsageMode;
@@ -66,7 +69,7 @@ export interface Procedure {
 export interface ProcedureFormData {
   title: string;
   description?: string;
-  category?: string;
+  category_id?: string | null;
   tags: string[];
   status?: ProcedureStatus;
   usage_mode: ProcedureUsageMode;
@@ -110,4 +113,20 @@ export interface ProcedureInlineImage {
   signed_id: string;
   filename: string;
   byte_size: number;
+}
+
+export interface ProcedureCategory {
+  id: string;
+  name: string;
+  color?: string | null;
+  description?: string | null;
+  position: number;
+  /** so vem para quem gerencia procedimentos */
+  procedures_count?: number;
+}
+
+export interface ProcedureCategoryFormData {
+  name: string;
+  color?: string;
+  description?: string;
 }

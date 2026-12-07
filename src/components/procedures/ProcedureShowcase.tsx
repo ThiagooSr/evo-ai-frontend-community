@@ -403,7 +403,9 @@ function BlockView({ block, isInternal, checked, onToggle, onPreview }: BlockVie
           />
         </button>
         {(block.label || text) && (
-          <figcaption className="mt-2 text-center text-xs text-muted-foreground">{title}</figcaption>
+          <figcaption className="mt-2 text-center text-xs text-muted-foreground">
+            {title}
+          </figcaption>
         )}
       </figure>
     );
@@ -651,7 +653,14 @@ export default function ProcedureShowcase({
         <div className="relative">
           <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-foreground/10 px-3 py-1 ring-1 ring-primary-foreground/20">
-              <BookOpenCheck className="h-3.5 w-3.5" />
+              {procedure.category && procedure.category_color ? (
+                <span
+                  className="h-2.5 w-2.5 rounded-full ring-2 ring-primary-foreground/40"
+                  style={{ background: procedure.category_color }}
+                />
+              ) : (
+                <BookOpenCheck className="h-3.5 w-3.5" />
+              )}
               {procedure.category || 'Procedimento'}
             </span>
             <span className="rounded-full bg-primary-foreground/10 px-3 py-1 ring-1 ring-primary-foreground/20">
@@ -925,13 +934,15 @@ export default function ProcedureShowcase({
                   )}
                 </DetailItem>
                 <DetailItem label="Visibilidade">
-                  {[...new Set(procedure.visibility.map(item => scopeLabels[item.scope_type]))].join(
-                    ', ',
-                  ) || 'Todos os atendentes'}
+                  {[
+                    ...new Set(procedure.visibility.map(item => scopeLabels[item.scope_type])),
+                  ].join(', ') || 'Todos os atendentes'}
                 </DetailItem>
                 <DetailItem label="Sugestoes automaticas">
                   {Object.entries(targetCounts)
-                    .map(([type, count]) => `${targetLabels[type as ProcedureTargetType]} (${count})`)
+                    .map(
+                      ([type, count]) => `${targetLabels[type as ProcedureTargetType]} (${count})`,
+                    )
                     .join(', ') || 'Nenhuma regra cadastrada'}
                 </DetailItem>
                 {procedure.created_at && (

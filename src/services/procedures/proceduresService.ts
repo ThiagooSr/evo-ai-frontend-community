@@ -3,6 +3,8 @@ import { extractData, extractResponse } from '@/utils/apiHelpers';
 import type {
   Procedure,
   ProcedureFormData,
+  ProcedureCategory,
+  ProcedureCategoryFormData,
   ProcedureInlineImage,
   ProcedureResponse,
   ProcedureSharePayload,
@@ -89,6 +91,34 @@ class ProceduresService {
     return extractData<{ id: string }>(response);
   }
 
+  async getCategories(): Promise<ProcedureCategory[]> {
+    const response = await api.get('/procedure_categories');
+    return extractData<ProcedureCategory[]>(response) || [];
+  }
+
+  async createCategory(data: ProcedureCategoryFormData): Promise<ProcedureCategory> {
+    const response = await api.post('/procedure_categories', { procedure_category: data });
+    return extractData<ProcedureCategory>(response);
+  }
+
+  async updateCategory(
+    id: string,
+    data: Partial<ProcedureCategoryFormData>,
+  ): Promise<ProcedureCategory> {
+    const response = await api.patch(`/procedure_categories/${id}`, { procedure_category: data });
+    return extractData<ProcedureCategory>(response);
+  }
+
+  async deleteCategory(id: string): Promise<{ id: string; affected_procedures: number }> {
+    const response = await api.delete(`/procedure_categories/${id}`);
+    return extractData<{ id: string; affected_procedures: number }>(response);
+  }
+
+  async reorderCategories(ids: string[]): Promise<ProcedureCategory[]> {
+    const response = await api.post('/procedure_categories/reorder', { ids });
+    return extractData<ProcedureCategory[]>(response) || [];
+  }
+
   filterProcedures(procedures: Procedure[], query: string): Procedure[] {
     if (!query.trim()) return procedures;
 
@@ -128,7 +158,10 @@ class ProceduresService {
     Object.entries(payload).forEach(([key, value]) => {
       if (Array.isArray(value) || (value && typeof value === 'object')) {
         formData.append(`procedure[${key}]`, JSON.stringify(value));
-      } else if (value !== undefined && value !== null) {
+      } else if (value === null) {
+        // Campo limpo (ex.: category_id sem categoria): o backend le '' como nulo.
+        formData.append(`procedure[${key}]`, '');
+      } else if (value !== undefined) {
         formData.append(`procedure[${key}]`, String(value));
       }
     });
