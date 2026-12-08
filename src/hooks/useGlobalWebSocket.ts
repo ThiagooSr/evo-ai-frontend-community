@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useAuthStore } from '@/store/authStore';
 import { ChatActionCableConnector, type ChatEventHandlers, type ConnectionParams } from '@/services/chat';
 import { useSocketLiveness } from '@/hooks/chat/useSocketLiveness';
 
@@ -13,6 +14,8 @@ interface GlobalWebSocketHandlers {
 
 export const useGlobalWebSocket = (handlers: GlobalWebSocketHandlers) => {
   const { user } = useAuth();
+  // getAccessToken() prefers localStorage (embedded host) over the store copy.
+  const accessToken = useAuthStore(state => state.getAccessToken());
   const connectorRef = useRef<ChatActionCableConnector | null>(null);
   const handlersRef = useRef<GlobalWebSocketHandlers>(handlers);
 
@@ -22,7 +25,7 @@ export const useGlobalWebSocket = (handlers: GlobalWebSocketHandlers) => {
   }, [handlers]);
 
   const connect = useCallback(() => {
-    if (!user?.id || !user?.pubsub_token) {
+    if (!user?.id || !user?.pubsub_token || !accessToken) {
       return;
     }
 
@@ -37,6 +40,8 @@ export const useGlobalWebSocket = (handlers: GlobalWebSocketHandlers) => {
         channel: 'RoomChannel',
         pubsub_token: user.pubsub_token,
         user_id: user.id,
+        access_token: accessToken,
+        resolveAccessToken: () => useAuthStore.getState().getAccessToken(),
       };
 
       // Convert HTTP/HTTPS URL to WS/WSS WebSocket URL
@@ -72,7 +77,7 @@ export const useGlobalWebSocket = (handlers: GlobalWebSocketHandlers) => {
     } catch (error) {
       console.error('❌ Global WebSocket: Error connecting', error);
     }
-  }, [user?.id, user?.pubsub_token]);
+  }, [user?.id, user?.pubsub_token, accessToken]);
 
   const disconnect = useCallback(() => {
     if (connectorRef.current) {
@@ -81,7 +86,7 @@ export const useGlobalWebSocket = (handlers: GlobalWebSocketHandlers) => {
     }
   }, []);
 
-  // Connect when user and organization are available
+  // Connect when user, pubsub_token and access token are available
   useEffect(() => {
     if (user?.id && user?.pubsub_token) {
       connect();
@@ -90,7 +95,7 @@ export const useGlobalWebSocket = (handlers: GlobalWebSocketHandlers) => {
     return () => {
       disconnect();
     };
-  }, [user?.id, user?.pubsub_token, connect, disconnect]);
+  }, [user?.id, user?.pubsub_token, accessToken, connect, disconnect]);
 
   // Socket de notificações: só garante a conexão (a ressincronização de dados
   // é disparada pelo socket do chat, evitando requisições duplicadas).
@@ -139,4 +144,3 @@ export const useGlobalWebSocket = (handlers: GlobalWebSocketHandlers) => {
     disconnect,
   };
 };
-

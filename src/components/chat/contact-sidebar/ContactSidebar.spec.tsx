@@ -110,21 +110,24 @@ describe('ContactSidebar — drawer declutter (EVO-1782)', () => {
     mockGetContact.mockResolvedValue(makeContact('1'));
   });
 
-  it('drops the dead Contact Notes / Previous Conversations stub sections, and the Pipeline / Macros / Conversation Info noise cards', async () => {
+  // Fork (Kaiabí redesign): unlike upstream's EVO-1782 declutter, the contact drawer
+  // keeps its cards (Pipeline, Macros, Notes, Previous Conversations, Conversation Info).
+  // Macros only shows with an open conversation; these props have none.
+  it('renders the Kaiabí contact drawer cards', async () => {
     let view!: ReturnType<typeof render>;
     await act(async () => {
       view = render(<ContactSidebar {...defaultProps} />);
       await new Promise(r => setTimeout(r, 0));
     });
 
-    // Removed stub sections must not render
-    expect(view.queryByText('contactSidebar.sections.contactNotes.title')).toBeNull();
-    expect(view.queryByText('contactSidebar.sections.previousConversations.title')).toBeNull();
-    // Removed noise cards (§3.5 declutter) must not render either
-    expect(view.queryByText('contactSidebar.sections.pipeline.title')).toBeNull();
-    expect(view.queryByText('contactSidebar.sections.macros.title')).toBeNull();
-    expect(view.queryByText('contactSidebar.sections.conversationInfo.title')).toBeNull();
-    // A kept section still renders
-    expect(view.queryByText('contactSidebar.sections.contactDetails.title')).not.toBeNull();
+    for (const section of [
+      'contactDetails',
+      'pipeline',
+      'contactNotes',
+      'previousConversations',
+      'conversationInfo',
+    ]) {
+      expect(view.queryByText(`contactSidebar.sections.${section}.title`)).not.toBeNull();
+    }
   });
 });
