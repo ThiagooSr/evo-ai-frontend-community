@@ -86,7 +86,7 @@ export function ConversationsProvider({ children }: { children: React.ReactNode 
 
         // Construir filtros mesclando o status atual se houver
         const statusParam = params?.status;
-        let finalFilters = [...activeFilters];
+        const finalFilters = [...activeFilters];
         if (statusParam && statusParam !== 'all' && !finalFilters.some(f => f.attribute_key === 'status')) {
           finalFilters.push({
             attribute_key: 'status',

@@ -274,6 +274,8 @@
     },
     "banner": {
       "whatsappMessage": "Solo puedes responder a esta conversación usando una plantilla de mensaje debido a",
+      "whatsappMessageWithElapsed": "La ventana de mensajería de 24 horas expiró hace {{elapsed}}. Solo puedes responder usando una plantilla de mensaje debido a",
+      "windowExpiringSoon": "⏳ Quedan {{remaining}} para responder libremente antes de que expire la ventana de mensajería de 24 horas.",
       "cannotReply": "No puedes responder porque",
       "linkText": "Restricciones de ventana de mensajería de 24 horas",
       "zapiDisconnected": "WhatsApp desconectado. Conecta el número para enviar mensajes."

@@ -9,10 +9,11 @@ vi.mock('@rails/actioncable', () => ({
     subscriptions: {
       create: (_params: unknown, callbacks: Record<string, (frame: unknown) => void>) => {
         Object.assign(handlers, callbacks);
-        // `consumer` is what the service's isConnected() inspects.
         return { unsubscribe: () => {}, consumer: {} };
       },
     },
+    // The fork's isConnected() reads the real socket state from the consumer's connection.
+    connection: { isOpen: () => true },
     disconnect: () => {},
   }),
 }));

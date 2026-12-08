@@ -108,7 +108,7 @@ export const PER_FILE_ALLOWED: Record<string, Set<string>> = {
   ]),
   'chat.json': new Set([
     '🤖 Bot', 'WhatsApp Business', 'Twilio SMS', 'Inbox ID:', 'Account ID:',
-    '📎 {{fileType}}',
+    '📎 {{fileType}}', 'Emoji',
   ]),
   'campaigns.json': new Set([
     'Inbox - {{channel}}', 'Split', 'Template {{id}}', 'Templates:', '{{hours}}h',

@@ -30,6 +30,16 @@ vi.mock('@/services/conversations', () => ({
   },
 }));
 
+// Fork: the modal opens the new conversation via useNavigate and assigns it to the current user.
+vi.mock('react-router-dom', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-router-dom')>()),
+  useNavigate: () => vi.fn(),
+}));
+
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'user-1' } }),
+}));
+
 const contact: Contact = {
   id: 'contact-1',
   name: 'Cliente Teste',
