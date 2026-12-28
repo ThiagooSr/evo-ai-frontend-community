@@ -779,6 +779,7 @@
     "signature": {
       "enable": "Habilitar firma",
       "disable": "Deshabilitar firma",
+      "required": "Firma obligatoria",
       "menuLabel": "Firma"
     },
     "placeholders": {

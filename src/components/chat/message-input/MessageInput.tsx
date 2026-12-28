@@ -87,6 +87,8 @@ interface MessageInputProps {
   channelProvider?: string;
   /** ids das etiquetas da conversa (sugestao de procedimentos) */
   labelIds?: string[];
+  /** additional_attributes.conversation_type da conversa (ex.: 'instagram_comment') */
+  conversationType?: string;
 }
 
 const MessageInput: React.FC<MessageInputProps> = ({
@@ -102,6 +104,7 @@ const MessageInput: React.FC<MessageInputProps> = ({
   channelType,
   channelProvider,
   labelIds = [],
+  conversationType,
 }) => {
   const { t } = useLanguage('chat');
   const { can } = usePermissions();
@@ -136,8 +139,13 @@ const MessageInput: React.FC<MessageInputProps> = ({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
 
   // 🎯 MESSAGE SIGNATURE: Hook para gerenciar assinatura
-  const { isSignatureEnabled, toggleSignature, hasSignature, appendSignatureIfEnabled } =
-    useMessageSignature();
+  const {
+    isSignatureEnabled,
+    isSignatureRequired,
+    toggleSignature,
+    hasSignature,
+    appendSignatureIfEnabled,
+  } = useMessageSignature({ allowNameFallback: conversationType !== 'instagram_comment' });
 
   // 🎯 CANNED RESPONSES: Estado e hook
   const [selectedCannedResponse, setSelectedCannedResponse] = useState<CannedResponse | null>(null);
@@ -671,6 +679,12 @@ const MessageInput: React.FC<MessageInputProps> = ({
     return currentMessage.length > 0 && !isDisabled && !isSending;
   })();
 
+  const signatureTooltip = isSignatureRequired
+    ? t('messageInput.signature.required')
+    : isSignatureEnabled
+      ? t('messageInput.signature.disable')
+      : t('messageInput.signature.enable');
+
   // Morph do botão mic/enviar (§3.8, estilo do protótipo): vazio → mic,
   // qualquer conteúdo digitado → enviar. Gravação em andamento tem prioridade.
   const hasTypedContent = currentEditorMessage.trim().length > 0;
@@ -848,7 +862,9 @@ const MessageInput: React.FC<MessageInputProps> = ({
                         ? () => document.getElementById('composer-macros-trigger')?.click()
                         : undefined,
                       onToggleSignature:
-                        hasSignature && !isPendingConversation ? toggleSignature : undefined,
+                        hasSignature && !isSignatureRequired && !isPendingConversation
+                          ? toggleSignature
+                          : undefined,
                       onOpenAIAssistance: () =>
                         document.getElementById('composer-ai-trigger')?.click(),
                       onOpenProcedures: canReadProcedures
@@ -914,18 +930,17 @@ const MessageInput: React.FC<MessageInputProps> = ({
                 <Button
                   variant="ghost"
                   size="icon"
-                  disabled={isDisabled || isSending}
-                  className={`hidden md:inline-flex h-9 w-9 flex-shrink-0 hover:bg-accent disabled:opacity-50 transition-colors ${
-                    isSignatureEnabled ? 'text-green-600 dark:text-green-400' : ''
-                  }`}
+                  disabled={isDisabled || isSending || isSignatureRequired}
+                  className={`hidden md:inline-flex h-9 w-9 flex-shrink-0 hover:bg-accent transition-colors ${
+                    isSignatureRequired ? 'disabled:opacity-100' : 'disabled:opacity-50'
+                  } ${isSignatureEnabled ? 'text-green-600 dark:text-green-400' : ''}`}
+                  aria-label={signatureTooltip}
                   onClick={toggleSignature}
                 >
                   <PenLine className="h-4 w-4" />
                 </Button>
                 <div className="absolute bottom-full right-0 mb-2 px-3 py-2 bg-gray-900 dark:bg-gray-700 text-white text-xs rounded-md whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50">
-                  {isSignatureEnabled
-                    ? t('messageInput.signature.disable')
-                    : t('messageInput.signature.enable')}
+                  {signatureTooltip}
                 </div>
               </div>
             )}
@@ -1092,7 +1107,7 @@ const MessageInput: React.FC<MessageInputProps> = ({
           onClose={() => setShowScheduleModal(false)}
           conversationId={conversationId}
           channelType={channelType}
-          messageContent={currentEditorMessage}
+          messageContent={appendSignatureIfEnabled(currentEditorMessage)}
         />
       )}
     </>
