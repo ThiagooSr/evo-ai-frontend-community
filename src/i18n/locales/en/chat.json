@@ -779,6 +779,7 @@
     "signature": {
       "enable": "Enable signature",
       "disable": "Disable signature",
+      "required": "Signature is required",
       "menuLabel": "Signature"
     },
     "placeholders": {

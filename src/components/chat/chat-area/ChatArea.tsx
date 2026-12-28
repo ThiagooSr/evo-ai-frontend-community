@@ -509,6 +509,9 @@ const ChatArea = ({
           labelIds={(selectedConversation?.labels || [])
             .map(label => label?.id)
             .filter((id): id is string => Boolean(id))}
+          conversationType={
+            selectedConversation?.additional_attributes?.conversation_type as string | undefined
+          }
         />
       </div>
     </div>

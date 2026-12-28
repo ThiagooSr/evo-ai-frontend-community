@@ -782,6 +782,7 @@
     "signature": {
       "enable": "Habilitar assinatura",
       "disable": "Desabilitar assinatura",
+      "required": "Assinatura obrigatória",
       "menuLabel": "Assinatura"
     },
     "placeholders": {
