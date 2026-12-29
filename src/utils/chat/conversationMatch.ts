@@ -1,5 +1,39 @@
 import type { Conversation, ConversationFilter } from '@/types/chat/api';
 
+const LOCALLY_EVALUATED_KEYS = new Set([
+  'status',
+  'inbox_id',
+  'assignee_id',
+  'assignee_type',
+  'team_id',
+  'channel_type',
+  'priority',
+  'unread',
+  'is_group',
+  'labels',
+]);
+
+const LOCALLY_EVALUATED_OPERATORS = new Set([
+  'equal_to',
+  'not_equal_to',
+  'contains',
+  'does_not_contain',
+]);
+
+/**
+ * `doesConversationMatchFilters` lets through whatever it cannot evaluate (unknown
+ * attribute, presence/date operators, OR). That is fine for keeping a listed
+ * conversation, not for inserting a new one: when this returns false, ask the server.
+ */
+export function canEvaluateFiltersLocally(activeFilters: ConversationFilter[]): boolean {
+  return (activeFilters ?? []).every(
+    (filter, index) =>
+      LOCALLY_EVALUATED_KEYS.has(filter.attribute_key) &&
+      LOCALLY_EVALUATED_OPERATORS.has(filter.filter_operator) &&
+      (index === 0 || (filter.query_operator || 'and').toLowerCase() === 'and'),
+  );
+}
+
 /**
  * Single source of truth for "does this conversation still belong to the
  * currently active view (filters)?". Used by BOTH the realtime (WebSocket) path

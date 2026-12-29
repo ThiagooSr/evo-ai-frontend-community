@@ -25,7 +25,11 @@ import { useAuth } from '@/contexts/AuthContext';
 import { isAdminRole } from '@/constants/roles';
 import { playNotificationSound, getAudioSettings } from '@/utils/audioNotificationUtils';
 import { normalizeToUnixSeconds } from '@/utils/time/timeHelpers';
-import { doesConversationMatchFilters } from '@/utils/chat/conversationMatch';
+import {
+  canEvaluateFiltersLocally,
+  doesConversationMatchFilters,
+} from '@/utils/chat/conversationMatch';
+import { chatService } from '@/services/chat/chatService';
 
 interface ChatContextValue {
   // All sub-contexts
@@ -46,6 +50,8 @@ interface ChatContextValue {
   applyFiltersAndReload: (filters: ConversationFilter[]) => Promise<void>;
   applySearchAndReload: (searchTerm: string) => Promise<void>;
 }
+
+const RESYNC_INTERVAL_MS = 3000;
 
 const ChatContext = createContext<ChatContextValue | undefined>(undefined);
 
@@ -84,6 +90,9 @@ function useChatIntegration() {
     };
   }, []);
   const MAX_PROCESSED_IDS = 500;
+  const { addConversation, addHiddenConversation, refreshConversations } = conversations;
+  const selectedConversationIdRef = useRef(conversations.state.selectedConversationId);
+  selectedConversationIdRef.current = conversations.state.selectedConversationId;
 
   const shouldReloadMessageForMissingImageData = useCallback((message: Message): boolean => {
     const isImageByContentType = String(message.content_type || '').toLowerCase() === 'image';
@@ -128,6 +137,109 @@ function useChatIntegration() {
     });
   }, [conversations.state.conversations]);
 
+  const notifyIncomingMessage = useCallback(
+    (conversation: Conversation, message: Message) => {
+      // 🧹 LIMPAR HTML do content para toast
+      const stripHtml = (html: string): string => {
+        const tempDiv = document.createElement('div');
+        tempDiv.innerHTML = html;
+        return tempDiv.textContent || tempDiv.innerText || '';
+      };
+
+      const cleanContent = message.content
+        ? stripHtml(message.content).substring(0, 100)
+        : 'Mensagem recebida';
+
+      toast.info(`Nova mensagem de ${message.sender?.name || 'Contato'}`, {
+        description: cleanContent,
+      });
+
+      // Play notification sound if enabled
+      if (currentUser) {
+        const audioSettings = getAudioSettings();
+
+        if (audioSettings.enable_audio_alerts) {
+          const isAssignedToMe = conversation.assignee_id === currentUser.id;
+          const isUnassigned = !conversation.assignee_id;
+
+          // Tocar som se a conversa for atribuída a mim, ou se for sem atribuição
+          // e a opção "alertar apenas atribuídas" estiver desativada.
+          const shouldAlert =
+            isAssignedToMe ||
+            (isUnassigned && !audioSettings.alert_if_unread_assigned_conversation_exist);
+
+          if (shouldAlert) {
+            // Play sound for conversations when conversation is closed
+            setTimeout(() => {
+              playNotificationSound(audioSettings, () => true).catch(error => {
+                console.error('❌ Error playing notification sound for new message:', error);
+              });
+            }, 100);
+          }
+        }
+      }
+    },
+    [currentUser],
+  );
+
+  // A message for a conversation that is not loaded (beyond the first page, or
+  // filtered out) is the only frame the client gets when nothing else in the
+  // conversation changed: `conversation.updated` is not sent for the second message
+  // of a customer already waiting. Fetch the conversation and put it on the list.
+  const surfacingRef = useRef<Map<string, { message: Message; rerun: boolean }>>(new Map());
+  const surfaceUnlistedConversation = useCallback(
+    async (conversationId: string, message: Message) => {
+      const inFlight = surfacingRef.current.get(conversationId);
+      if (inFlight) {
+        inFlight.message = message;
+        inFlight.rerun = true;
+        return;
+      }
+
+      const job = { message, rerun: false };
+      surfacingRef.current.set(conversationId, job);
+      try {
+        do {
+          job.rerun = false;
+
+          if (!canEvaluateFiltersLocally(activeFiltersRef.current)) {
+            await refreshConversations();
+            continue;
+          }
+
+          const response = await chatService.getConversation(conversationId);
+          const envelope = response as unknown as { data?: Conversation } & Partial<Conversation>;
+          const conversation = (envelope?.data?.id ? envelope.data : envelope) as Conversation;
+          if (!conversation?.id) return;
+
+          if (
+            !doesConversationMatchFilters(conversation, activeFiltersRef.current, currentUser?.id)
+          ) {
+            addHiddenConversation(conversation);
+            continue;
+          }
+
+          addConversation(conversation);
+          if (String(selectedConversationIdRef.current ?? '') !== conversationId) {
+            notifyIncomingMessage(conversation, job.message);
+          }
+        } while (job.rerun);
+      } catch (error) {
+        console.warn('Failed to load the conversation of an incoming message:', error);
+        await refreshConversations();
+      } finally {
+        surfacingRef.current.delete(conversationId);
+      }
+    },
+    [
+      addConversation,
+      addHiddenConversation,
+      refreshConversations,
+      notifyIncomingMessage,
+      currentUser?.id,
+    ],
+  );
+
   // Integrar WebSocket com outros contextos
   useEffect(() => {
     websocket.registerHandlers({
@@ -149,10 +261,6 @@ function useChatIntegration() {
           );
         };
         const conversation = findConversationByAnyId(conversationId);
-
-        if (!conversation && activeFiltersRef.current.length > 0) {
-          return;
-        }
 
         if (processedMessageIdsRef.current.has(message.id)) {
           return;
@@ -213,11 +321,21 @@ function useChatIntegration() {
           return;
         }
 
-        messages.addMessage(targetConversationId, message);
+        // Unlisted conversations load their thread when opened; only the open one
+        // needs the message right away.
+        const isUnlistedAndOpen =
+          !conversation &&
+          String(conversations.state.selectedConversationId ?? '') === targetConversationId;
+        if (conversation || isUnlistedAndOpen) {
+          messages.addMessage(targetConversationId, message);
+        }
 
         if (!conversation) {
           if (message.message_type === MESSAGE_TYPE.INCOMING) {
-            conversations.incrementUnreadCount(targetConversationId);
+            if (isUnlistedAndOpen) {
+              conversations.markAsRead(targetConversationId, { silent: true }).catch(() => {});
+            }
+            void surfaceUnlistedConversation(targetConversationId, message);
           }
           return;
         }
@@ -327,45 +445,7 @@ function useChatIntegration() {
 
           // Toast e som apenas se a conversa NÃO está aberta e é mensagem recebida
           if (!isConversationOpen && isIncomingMessage) {
-            // 🧹 LIMPAR HTML do content para toast
-            const stripHtml = (html: string): string => {
-              const tempDiv = document.createElement('div');
-              tempDiv.innerHTML = html;
-              return tempDiv.textContent || tempDiv.innerText || '';
-            };
-
-            const cleanContent = message.content
-              ? stripHtml(message.content).substring(0, 100)
-              : 'Mensagem recebida';
-
-            toast.info(`Nova mensagem de ${message.sender?.name || 'Contato'}`, {
-              description: cleanContent,
-            });
-
-            // Play notification sound if enabled
-            if (currentUser) {
-              const audioSettings = getAudioSettings();
-
-              if (audioSettings.enable_audio_alerts) {
-                const isAssignedToMe = conversation.assignee_id === currentUser.id;
-                const isUnassigned = !conversation.assignee_id;
-
-                // Tocar som se a conversa for atribuída a mim, ou se for sem atribuição
-                // e a opção "alertar apenas atribuídas" estiver desativada.
-                const shouldAlert =
-                  isAssignedToMe ||
-                  (isUnassigned && !audioSettings.alert_if_unread_assigned_conversation_exist);
-
-                if (shouldAlert) {
-                  // Play sound for conversations when conversation is closed
-                  setTimeout(() => {
-                    playNotificationSound(audioSettings, () => true).catch(error => {
-                      console.error('❌ Error playing notification sound for new message:', error);
-                    });
-                  }, 100);
-                }
-              }
-            }
+            notifyIncomingMessage(conversation, message);
           }
         } else {
           console.warn('onNewMessage: Invalid conversation data', conversation);
@@ -597,6 +677,8 @@ function useChatIntegration() {
     messages,
     conversations,
     currentUser,
+    notifyIncomingMessage,
+    surfaceUnlistedConversation,
     shouldReloadMessageForMissingImageData,
     reconcileContactUpdated,
   ]);
@@ -608,10 +690,20 @@ function useChatIntegration() {
   resyncRef.current = { conversations, messages };
   const lastResyncAtRef = useRef(0);
   useEffect(() => {
+    let trailingTimer: number | null = null;
     const handleResync = () => {
       const now = Date.now();
-      // Vários sockets/eventos podem disparar juntos: um resync a cada 3s no máximo
-      if (now - lastResyncAtRef.current < 3000) return;
+      // Vários sockets/eventos podem disparar juntos: um resync a cada 3s no máximo.
+      // O pedido dentro da janela é adiado, não descartado: o primeiro pode ter
+      // rodado antes de o socket novo assinar o canal.
+      const elapsed = now - lastResyncAtRef.current;
+      if (elapsed < RESYNC_INTERVAL_MS) {
+        trailingTimer ??= window.setTimeout(() => {
+          trailingTimer = null;
+          handleResync();
+        }, RESYNC_INTERVAL_MS - elapsed);
+        return;
+      }
       lastResyncAtRef.current = now;
 
       const { conversations: convs, messages: msgs } = resyncRef.current;
@@ -623,7 +715,10 @@ function useChatIntegration() {
     };
 
     window.addEventListener(REALTIME_RESYNC_EVENT, handleResync);
-    return () => window.removeEventListener(REALTIME_RESYNC_EVENT, handleResync);
+    return () => {
+      window.removeEventListener(REALTIME_RESYNC_EVENT, handleResync);
+      if (trailingTimer !== null) window.clearTimeout(trailingTimer);
+    };
   }, []);
 
   // Integrated actions
