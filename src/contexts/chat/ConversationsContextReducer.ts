@@ -386,10 +386,38 @@ export function conversationsReducer(
         matchesConversationId(conv, incomingId),
       );
 
+      // The badge reads `unreadCounts`, not `conv.unread_count`: without syncing it
+      // here, a message recovered by a resync came back with no unread badge.
+      const incomingUnread = action.payload.unread_count;
+      const isSelected =
+        state.selectedConversationId != null &&
+        matchesConversationId(action.payload, String(state.selectedConversationId));
+      const unreadCount = isSelected ? 0 : incomingUnread;
+      const unreadCounts =
+        unreadCount === undefined || unreadCount === null
+          ? state.unreadCounts
+          : { ...state.unreadCounts, [incomingId]: unreadCount };
+
+      // The server count wins over an older local "read" mark; left behind, the mark
+      // would zero the badge again on the next list load.
+      if (unreadCount) {
+        const readConversations = getReadConversationsFromStorage();
+        if (readConversations[incomingId]) {
+          delete readConversations[incomingId];
+          saveReadConversationsToStorage(readConversations);
+        }
+      }
+
+      const incoming =
+        unreadCount === undefined || unreadCount === null
+          ? action.payload
+          : { ...action.payload, unread_count: unreadCount };
+
       if (existingIndex >= 0) {
-        const updatedConversation = { ...state.conversations[existingIndex], ...action.payload };
+        const updatedConversation = { ...state.conversations[existingIndex], ...incoming };
         return {
           ...state,
+          unreadCounts,
           conversations: state.conversations
             .filter(conv => conv !== null && conv !== undefined && conv.id)
             .map(conv =>
@@ -400,7 +428,8 @@ export function conversationsReducer(
 
       return {
         ...state,
-        conversations: [action.payload, ...state.conversations],
+        unreadCounts,
+        conversations: [incoming, ...state.conversations],
       };
     }
 

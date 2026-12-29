@@ -4,6 +4,7 @@ import {
   ChatEventHandlers,
 } from '@/services/chat/websocket/ChatActionCableConnector';
 import { ConnectionParams } from '@/services/chat/websocket/BaseActionCableConnector';
+import { requestRealtimeResync } from '@/services/chat/websocket/realtimeResync';
 import { useSocketLiveness } from './useSocketLiveness';
 import { useAuthStore } from '@/store/authStore';
 
@@ -64,6 +65,9 @@ export const useWebSocket = (
   const connectorRef = useRef<ChatActionCableConnector | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const handlersRef = useRef(handlers);
+  // A new connector (e.g. after an access token refresh) never sees itself as a
+  // reconnection, so the hook remembers that this session was already live.
+  const hasConnectedRef = useRef(false);
 
   // Atualizar handlers ref quando mudarem
   useEffect(() => {
@@ -117,9 +121,16 @@ export const useWebSocket = (
         connectorRef.current,
       );
 
+      let replacesLiveConnection = hasConnectedRef.current;
       connectorRef.current['onConnected'] = () => {
         setIsConnected(true);
         originalOnConnected();
+        hasConnectedRef.current = true;
+        if (replacesLiveConnection) {
+          replacesLiveConnection = false;
+          // ActionCable does not replay what was broadcast between the two sockets.
+          requestRealtimeResync('reconnected');
+        }
       };
 
       connectorRef.current['onDisconnected'] = () => {

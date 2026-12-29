@@ -36,6 +36,9 @@ export function ConversationsProvider({ children }: { children: React.ReactNode 
 
   // Refs para evitar chamadas múltiplas simultâneas
   const loadingRef = useRef(false);
+  // Identifies the load that owns `loadingRef`: a superseded load must not clear
+  // the flag of the one that replaced it.
+  const loadOwnerRef = useRef(0);
   const loadingSpecificRef = useRef<Set<string>>(new Set());
   const selectionLockRef = useRef(false);
   const lastCleanupRef = useRef(0);
@@ -59,15 +62,18 @@ export function ConversationsProvider({ children }: { children: React.ReactNode 
   // Conversation actions
   const loadConversations = useCallback(
     async (params?: ConversationListParams) => {
-      // Evitar carregamento duplo usando ref (mais rápido que state)
-      if (loadingRef.current) {
-        return;
-      }
-
       const requestedPage = Number(params?.page || 1);
       const isFirstPage = requestedPage === 1;
 
+      // Only a load-more may be skipped. A first-page load means the view changed
+      // (e.g. another status tab): dropping it left the new tab empty until F5.
+      // The gate below discards the response it supersedes.
+      if (loadingRef.current && !isFirstPage) {
+        return;
+      }
+
       loadingRef.current = true;
+      const loadId = ++loadOwnerRef.current;
       if (isFirstPage) {
         dispatch({ type: 'SET_CONVERSATIONS_LOADING', payload: true });
       }
@@ -209,9 +215,8 @@ export function ConversationsProvider({ children }: { children: React.ReactNode 
           },
         });
       } finally {
-        // Reset ref always
-        loadingRef.current = false;
-        if (isFirstPage) {
+        if (loadOwnerRef.current === loadId) {
+          loadingRef.current = false;
           dispatch({ type: 'SET_CONVERSATIONS_LOADING', payload: false });
         }
       }
@@ -236,23 +241,28 @@ export function ConversationsProvider({ children }: { children: React.ReactNode 
     // same request for the next page (loadConversations only knows GET).
     if (query.kind === 'filter') {
       loadingRef.current = true;
+      const loadId = ++loadOwnerRef.current;
       dispatch({ type: 'SET_CONVERSATIONS_LOADING', payload: true });
       const token = listGate.current();
       try {
         const response = await chatService.filterConversations({ ...query.request, page: nextPage });
         if (!listGate.isLatest(token)) {
-          dispatch({ type: 'SET_CONVERSATIONS_LOADING', payload: false });
           return;
         }
         const { conversations, pagination: nextPagination } = extractConversationsData(response);
         dispatch({ type: 'APPEND_CONVERSATIONS', payload: { conversations, pagination: nextPagination } });
       } catch (error) {
+        if (!listGate.isLatest(token)) {
+          return;
+        }
         const errorMessage =
           error instanceof Error ? error.message : t('contexts.conversations.errors.loadConversations');
         dispatch({ type: 'SET_CONVERSATIONS_ERROR', payload: errorMessage });
-        dispatch({ type: 'SET_CONVERSATIONS_LOADING', payload: false });
       } finally {
-        loadingRef.current = false;
+        if (loadOwnerRef.current === loadId) {
+          loadingRef.current = false;
+          dispatch({ type: 'SET_CONVERSATIONS_LOADING', payload: false });
+        }
       }
       return;
     }
